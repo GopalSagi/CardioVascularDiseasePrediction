@@ -1,5 +1,6 @@
 """Offline tests with invented values only."""
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -44,3 +45,43 @@ class StatlogTests(unittest.TestCase):
         self.assertEqual(report, benchmark(self.data))
         self.assertEqual(report["prior"]["roc_auc"], 0.5)
         self.assertEqual(report["prior"]["brier"], 0.25)
+
+    def test_training_folds_exclude_holdout_and_refit(self):
+        train, held, _, _ = partition(self.data)
+        pipelines = []
+
+        def track_pipeline():
+            model = classifier()
+            pipelines.append(model)
+            model.fit = self.enterContext(patch.object(model, "fit", wraps=model.fit))
+            model.predict_proba = self.enterContext(
+                patch.object(model, "predict_proba", wraps=model.predict_proba))
+            return model
+
+        with patch("benchmark.classifier", side_effect=track_pipeline):
+            benchmark(self.data)
+        self.assertEqual(len(pipelines), 6)
+        seen = []
+        for model in pipelines[:5]:
+            fitted = model.fit.call_args.args[0]
+            valid = model.predict_proba.call_args.args[0]
+            self.assertTrue(fitted.index.intersection(valid.index).empty)
+            self.assertEqual(set(fitted.index) | set(valid.index), set(train.index))
+            seen.extend(valid.index)
+            scaler = model[0].named_transformers_["continuous"]
+            np.testing.assert_allclose(scaler.mean_, fitted[NUM].mean())
+        self.assertCountEqual(seen, train.index)
+        self.assertTrue(pipelines[-1].fit.call_args.args[0].equals(train))
+        self.assertTrue(pipelines[-1].predict_proba.call_args.args[0].equals(held))
+
+    def test_cv_repeats_and_summarizes_folds(self):
+        cv = benchmark(self.data)["training_cv"]
+        self.assertEqual(cv, benchmark(self.data)["training_cv"])
+        self.assertEqual(len(cv["folds"]), 5)
+        for name in ("prior", "logistic"):
+            for metric in ("roc_auc", "f1"):
+                values = [fold[name][metric] for fold in cv["folds"]]
+                summary = cv["summary"][name][metric]
+                self.assertAlmostEqual(summary["mean"], np.mean(values))
+                self.assertAlmostEqual(summary["sample_sd"], np.std(values, ddof=1))
+        self.assertEqual(cv["summary"]["prior"]["roc_auc"]["mean"], 0.5)

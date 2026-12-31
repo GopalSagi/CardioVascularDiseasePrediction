@@ -11,7 +11,7 @@ from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (accuracy_score, brier_score_loss, confusion_matrix,
                              f1_score, precision_score, recall_score, roc_auc_score)
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedKFold, train_test_split
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
@@ -63,6 +63,32 @@ def metrics(y, scores):
                 confusion=confusion_matrix(y, predicted, labels=[0, 1]).tolist())
 
 
+def models():
+    return {"prior": DummyClassifier(strategy="prior"), "logistic": classifier()}
+
+
+def training_cv(train, labels):
+    """Share fold boundaries across models, never fitted transformations."""
+    splitter = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
+    folds = []
+    for number, (fit, valid) in enumerate(splitter.split(train, labels), start=1):
+        fold = {"fold": number, "fit_rows": len(fit), "validation_rows": len(valid)}
+        for name, model in models().items():
+            model.fit(train.iloc[fit], labels.iloc[fit])
+            scores = model.predict_proba(train.iloc[valid])[:, 1]
+            result = metrics(labels.iloc[valid], scores)
+            fold[name] = {key: result[key] for key in ("roc_auc", "f1")}
+        folds.append(fold)
+
+    summary = {}
+    for name in ("prior", "logistic"):
+        summary[name] = {}
+        for key in ("roc_auc", "f1"):
+            values = [fold[name][key] for fold in folds]
+            summary[name][key] = dict(mean=np.mean(values), sample_sd=np.std(values, ddof=1))
+    return {"folds": folds, "summary": summary}
+
+
 def benchmark(data):
     train, test, y_train, y_test = partition(data)
     report = {"benchmark": "Statlog Heart / OpenML 53", "seed": SEED,
@@ -70,7 +96,8 @@ def benchmark(data):
               "missing": int(data.isna().sum().sum())}
     for split, labels in [("train", y_train), ("test", y_test)]:
         report[split] = dict(rows=len(labels), present=int(labels.sum()))
-    for name, model in [("prior", DummyClassifier(strategy="prior")), ("logistic", classifier())]:
+    report["training_cv"] = training_cv(train, y_train)
+    for name, model in models().items():
         model.fit(train, y_train)
         report[name] = metrics(y_test, model.predict_proba(test)[:, 1])
     return report

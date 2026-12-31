@@ -32,3 +32,18 @@ python -B statlog/benchmark.py
 | Logistic regression | .8704 | .8148 | .9167 | .8627 | .8986 | .1172 |
 
 The prevalence model classified every case as absent. Logistic regression returned 25 true negatives, 5 false positives, 2 false negatives and 22 true positives. One changed classification shifts accuracy by 1.85 percentage points. The single small historical holdout cannot establish external validity, calibration or clinical usefulness. Some inputs reflect diagnostic testing and may be unavailable earlier. No predictions are served.
+
+## Five-fold cross-validation on training data
+
+Both models use the same shuffled stratified folds (seed 42) within the 216 training rows. Each fold fits fresh preprocessing and model parameters. The threshold stays at 0.5. The original 54 test rows remain outside cross-validation.
+
+| Fold | Validation rows | Logistic ROC AUC | Logistic F1 |
+|---|---:|---:|---:|
+| 1 | 44 | .8917 | .8108 |
+| 2 | 43 | .8662 | .7273 |
+| 3 | 43 | .9561 | .8372 |
+| 4 | 43 | .9452 | .8649 |
+| 5 | 43 | .8728 | .7027 |
+| Mean ± sample SD | | .9064 ± .0416 | .7886 ± .0704 |
+
+The prevalence baseline scored .5000 ROC AUC and .0000 F1 in every fold (both SDs zero). Means weight each fold equally. The spread describes variation across these splits. See the [learning guide](LEARNING.md) for exercises and interpretation.
