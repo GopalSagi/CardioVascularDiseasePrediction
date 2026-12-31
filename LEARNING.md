@@ -34,3 +34,9 @@ sed 's|RUN pip install --no-cache-dir|RUN --mount=from=wheels,target=/wheels pip
 ```
 
 Use the README's Docker run command. The image and temporary wheels remain local.
+
+## Follow a request through the API
+
+1. Run the README training command with `--model artifacts/simulation.joblib`. Inspect `create_app` in `api.py`. Its startup hook loads the fitted pipeline once. A missing file or CSV model prevents readiness.
+2. Start Uvicorn and check `/health`. Send `example.json` to `/predict`. Trace how the validated fields become a single ordered DataFrame row and pass through the saved scaler, encoder and classifier.
+3. Try an empty object or change the simulated slope to 3. Both should return 422 before scoring. Run `python -m unittest -v test_api` to see how a temporary saved model is checked against direct inference. Matching scores verify integration only.
